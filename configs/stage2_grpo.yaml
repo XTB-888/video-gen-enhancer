@@ -1,0 +1,50 @@
+# Stage 2: GRPO Fine-tuning for Motion Naturalness
+# Inherits from base.yaml
+
+stage: 2
+stage_name: "grpo_finetune"
+
+# Model configuration
+model:
+  ltx_checkpoint: "./checkpoints/stage1/best_model"
+  unfreeze_dit_blocks: [8, 9, 10, 11, 12]  # Unfreeze last N DiT blocks
+  lora_rank: 64
+  lora_alpha: 128
+  use_lora: true
+
+# GRPO specific
+grpo:
+  num_candidates: 4  # Number of videos to generate per prompt
+  group_size: 4
+  epsilon: 0.2  # PPO clipping parameter
+  beta: 0.1  # KL penalty coefficient
+  reward_model_path: "./checkpoints/reward_model"
+  
+  # Reward weights
+  reward_weights:
+    motion_smoothness: 0.3
+    physical_plausibility: 0.25
+    hand_quality: 0.2
+    gaze_consistency: 0.15
+    temporal_consistency: 0.1
+    
+# Training hyperparameters
+training:
+  batch_size: 2
+  num_epochs: 10
+  learning_rate: 5.0e-5
+  weight_decay: 1.0e-3
+  warmup_steps: 500
+  max_grad_norm: 1.0
+  
+  # GRPO specific
+  grpo_iterations: 4  # Inner loop iterations
+  clip_range: 0.2
+  
+  optimizer: "AdamW"
+  lr_scheduler: "constant_with_warmup"
+
+# Checkpointing
+checkpoint:
+  save_dir: "./checkpoints/stage2"
+  resume_from: null

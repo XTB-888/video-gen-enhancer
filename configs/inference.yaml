@@ -1,0 +1,45 @@
+# Inference Configuration
+
+# Model paths
+model:
+  base_model: "Lightricks/LTX-Video-2B"
+  stage1_adapter: "./checkpoints/stage1/best_model"
+  stage2_lora: "./checkpoints/stage2/best_model"
+  reward_model: "./checkpoints/reward_model"
+
+# Inference settings
+inference:
+  num_inference_steps: 8  # DMD distilled steps
+  guidance_scale: 2.5
+  num_frames: 121  # ~5 seconds at 24fps
+  height: 1080
+  width: 1920
+  fps: 24
+  
+  # Optimization
+  use_fp8: false
+  use_gguf: false
+  gguf_quantization: "Q4_K_M"
+  enable_xformers: true
+  enable_vae_slicing: true
+  enable_vae_tiling: true
+  
+  # Block swap for low VRAM
+  block_swap:
+    enabled: false
+    max_memory_gb: 24
+
+# Upscaling
+upscale:
+  enabled: false
+  spatial_upscale: 2  # 1080p -> 4K
+  temporal_upscale: 2  # 24fps -> 48fps
+  spatial_model_path: null
+  temporal_model_path: null
+
+# Output
+output:
+  format: "mp4"
+  codec: "h264"
+  quality: "high"
+  save_intermediate: false

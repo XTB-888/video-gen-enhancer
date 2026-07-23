@@ -1,0 +1,44 @@
+# Stage 1: Whisper Audio Sync Calibration
+# Inherits from base.yaml
+
+stage: 1
+stage_name: "whisper_sync"
+
+# Model configuration
+model:
+  freeze_ltx: true
+  freeze_whisper: true
+  adapter_dim: 512
+  adapter_hidden_dim: 2048
+  num_adapter_layers: 4
+  use_film: true
+
+# Training hyperparameters
+training:
+  batch_size: 4
+  num_epochs: 20
+  learning_rate: 1.0e-4
+  weight_decay: 1.0e-2
+  warmup_steps: 1000
+  max_grad_norm: 1.0
+  
+  # Loss weights
+  sync_loss_weight: 1.0
+  recon_loss_weight: 0.5
+  perceptual_loss_weight: 0.3
+  
+  # Optimizer
+  optimizer: "AdamW"
+  lr_scheduler: "cosine_with_restarts"
+  
+# Sync-specific configurations
+sync:
+  sync_net_path: null  # Path to pre-trained sync network
+  sync_threshold: 0.75
+  window_size: 5  # frames for sync evaluation
+  
+# Checkpointing
+checkpoint:
+  save_dir: "./checkpoints/stage1"
+  resume_from: null
+  save_best_only: true
