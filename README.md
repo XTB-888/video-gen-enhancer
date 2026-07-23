@@ -1,11 +1,12 @@
-# LTX Avatar Enhancer
+# VideoGen Enhancer
 
 <p align="center">
-  <img src="docs/assets/logo.png" alt="LTX Avatar Enhancer Logo" width="200"/>
+  <img src="docs/assets/logo.png" alt="VideoGen Enhancer Logo" width="200"/>
 </p>
 
 <p align="center">
-  <strong>Enhanced Audio-Driven Digital Human Generation Framework</strong>
+  <strong>Universal Plugin-Based Video Generation Enhancement Framework</strong><br>
+  <sub>Enhance ANY video generation model with audio conditioning, RL fine-tuning, and deployment optimizations</sub>
 </p>
 
 <p align="center">
@@ -21,26 +22,40 @@
 
 ## Overview
 
-LTX Avatar Enhancer is a comprehensive framework that enhances [LTX 2.3](https://github.com/Lightricks/LTX-Video) with advanced audio-driven digital human generation capabilities. Inspired by Meituan's LongCat-Video-Avatar 1.5, this framework implements:
+VideoGen Enhancer is a **universal, plugin-based framework** for enhancing ANY video generation model with audio-driven conditioning capabilities. While it includes built-in support for [LTX 2.3](https://github.com/Lightricks/LTX-Video), [LongCat-Video-Avatar 1.5](https://github.com/meituan/LongCat-Video-Avatar), and [CogVideo 5B](https://github.com/THUDM/CogVideo), its architecture is designed to be **model-agnostic**.
 
-- **Whisper-Large-v3 Audio Encoding**: Rich phonetic and semantic audio features
+**Key capabilities:**
+
+- **Universal Model Support**: Plugin architecture allows easy integration of any DiT/UNet/Transformer-based video model
+- **Whisper-Large-v3 Audio Encoding**: Rich phonetic and semantic audio features for conditioning
 - **FiLM Conditioning**: Precise audio-visual synchronization via feature modulation
-- **GRPO Fine-tuning**: Human preference-aligned motion naturalness
-- **Multi-stage Training**: Progressive calibration for optimal quality
+- **GRPO Fine-tuning**: Human preference-aligned generation quality
+- **Multi-stage Training**: Progressive calibration for optimal quality (sync → RL → distill)
 - **Production Optimizations**: FP8/GGUF quantization, spatial/temporal upscaling
 - **ComfyUI Integration**: Visual workflow for content creators
 
+### Use Cases (Digital Human is Just One Option)
+
+| Use Case | Description | Example Model |
+|----------|-------------|---------------|
+| **Digital Human / Lip Sync** | Audio-driven facial generation | LTX 2.3, LongCat 1.5 |
+| **Animated Character Driving** | Voice-driven 2D/3D character animation | Any model + custom adapter |
+| **Style Transfer** | Audio rhythm guides visual style | CogVideo 5B |
+| **Video Editing & Continuation** | Audio-aligned video completion | Any model |
+| **Music Visualization** | Beat-synchronized generative visuals | Custom adapters |
+| **Ad & Educational Content** | Automated video generation from audio | Any model |
+
 ## Features
 
-### 🎯 High-Fidelity Synchronization
-- Whisper-based audio feature extraction for precise lip sync
-- Frame-aligned temporal features for smooth motion
+### 🎯 High-Fidelity Audio-Visual Synchronization
+- Whisper-based audio feature extraction for precise sync (lip, motion, or rhythm)
+- Frame-aligned temporal features for smooth generation
 - Contrastive learning for audio-visual alignment
 
-### 🎨 Natural Motion Generation
-- GRPO reinforcement learning for human-like movement
-- Multi-dimensional reward model (motion, physics, hands, gaze)
-- LoRA-based efficient fine-tuning
+### 🎨 Quality Enhancement via RL
+- GRPO reinforcement learning for generation quality improvement
+- Multi-dimensional reward model (smoothness, physics, consistency, style)
+- LoRA-based efficient fine-tuning for any model
 
 ### ⚡ Optimized Inference
 - FP8 and GGUF quantization support
@@ -53,7 +68,7 @@ LTX Avatar Enhancer is a comprehensive framework that enhances [LTX 2.3](https:/
 - Progressive enhancement pipeline
 
 ### 🔧 ComfyUI Integration
-- Custom nodes for audio sync analysis
+- Custom nodes for audio conditioning analysis
 - Visual workflow construction
 - One-click video generation and upscaling
 
@@ -69,8 +84,8 @@ LTX Avatar Enhancer is a comprehensive framework that enhances [LTX 2.3](https:/
 
 ```bash
 # Clone repository
-git clone https://github.com/yourusername/ltx-avatar-enhancer.git
-cd ltx-avatar-enhancer
+git clone https://github.com/XTB-888/video-gen-enhancer.git
+cd video-gen-enhancer
 
 # Create virtual environment
 python -m venv venv
@@ -197,17 +212,17 @@ grpo:
 ```python
 from src.inference.pipeline import AvatarGenerationPipeline
 
-# Initialize pipeline
+# Initialize pipeline (works with ANY registered model)
 pipeline = AvatarGenerationPipeline(
     config_path="configs/inference.yaml",
     device="cuda"
 )
 
-# Generate video
+# Generate video from audio conditioning
 video = pipeline.generate(
-    audio_input="speech.wav",
-    reference_image=face_image,  # Optional
-    text_prompt="News anchor delivery",  # Optional
+    audio_input="speech.wav",          # Audio for conditioning
+    reference_image=reference_image,    # Optional: visual reference
+    text_prompt="Scene description",    # Optional: text guidance
     num_frames=121,
     fps=24
 )
@@ -257,35 +272,48 @@ model = quantizer.quantize_fp8(model)
 | Node | Input | Output | Description |
 |------|-------|--------|-------------|
 | `WhisperSyncNode` | Audio file | Features, Score | Extract audio features |
-| `AvatarGenNode` | Features, Config | Video, Preview | Generate avatar video |
+| `VideoGenNode` | Features, Config | Video, Preview | Generate video from audio conditioning |
 | `UpscalerNode` | Video, Scale | Video | Upscale resolution/fps |
 
 ### Example Workflow
 
 ```
-[Audio File] ──▶ [WhisperSyncNode] ──▶ [AvatarGenNode] ──▶ [UpscalerNode] ──▶ [Video Output]
-                                                      │
-[Reference Image] ────────────────────────────────────┤
-                                                      │
-[Config/Checkpoint] ──────────────────────────────────┘
+[Audio File] ──▶ [WhisperSyncNode] ──▶ [VideoGenNode] ──▶ [UpscalerNode] ──▶ [Video Output]
+                                                    │
+[Reference Image] ──────────────────────────────────┤
+                                                    │
+[Config/Checkpoint] ────────────────────────────────┘
 ```
 
 ## Project Structure
 
 ```
-ltx-avatar-enhancer/
-├── configs/                 # Configuration files
+video-gen-enhancer/
+├── configs/                 # Configuration files (YAML-driven, model-agnostic)
 │   ├── base.yaml
+│   ├── generic_template.yaml   # Universal template for ANY model
 │   ├── stage1_whisper_sync.yaml
 │   ├── stage2_grpo.yaml
 │   └── inference.yaml
 ├── src/                     # Source code
-│   ├── audio_encoder/       # Whisper integration
+│   ├── core/                # Abstract base classes & registries (NEW)
+│   │   ├── base.py          # 6 abstract base classes
+│   │   ├── registry.py      # Plugin registration system
+│   │   ├── config.py        # FrameworkConfig & ModelCard
+│   │   ├── trainer_base.py  # GenericTrainer (5 stage types)
+│   │   └── pipeline_base.py # GenericInferencePipeline
+│   ├── plugins/             # Model plugins (EXTENSIBLE)
+│   │   ├── ltx_plugin.py
+│   │   ├── longcat_plugin.py
+│   │   └── cogvideo_plugin.py
+│   ├── audio_encoder/       # Audio encoders (Whisper, extensible)
 │   ├── models/              # DiT adapter, FiLM, losses
 │   ├── training/            # Stage 1 & 2 trainers
 │   ├── inference/           # Pipeline, quantization, upscaling
 │   └── comfyui/             # ComfyUI nodes
 ├── scripts/                 # Training & inference scripts
+│   ├── train_generic.py     # Universal training script
+│   └── inference_generic.py # Universal inference script
 ├── docs/                    # Documentation
 ├── requirements.txt         # Dependencies
 └── setup.py                # Package setup
@@ -347,21 +375,23 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE) file.
 ## Citation
 
 ```bibtex
-@software{ltx_avatar_enhancer,
-  title = {LTX Avatar Enhancer: Enhanced Audio-Driven Digital Human Generation},
-  author = {Your Team},
+@software{video_gen_enhancer,
+  title = {VideoGen Enhancer: Universal Plugin-Based Video Generation Enhancement},
+  author = {XTB-888},
   year = {2026},
-  url = {https://github.com/yourusername/ltx-avatar-enhancer}
+  url = {https://github.com/XTB-888/video-gen-enhancer}
 }
 ```
 
 ## Roadmap
 
+- [ ] More built-in model plugins (Wan, HunyuanVideo, etc.)
 - [ ] Real-time inference optimization
-- [ ] Multi-person scene support
-- [ ] Emotion control interface
+- [ ] Multi-condition support (audio + pose + text)
+- [ ] Emotion and style control interface
 - [ ] Mobile deployment (CoreML/ONNX)
 - [ ] Web UI for easy interaction
+- [ ] Distributed training support
 
 ## Support
 
@@ -372,5 +402,5 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE) file.
 ---
 
 <p align="center">
-  Built with ❤️ by the LTX Avatar Enhancer Team
+  Built with ❤️ by the VideoGen Enhancer Team
 </p>

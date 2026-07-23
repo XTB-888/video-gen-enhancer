@@ -13,8 +13,8 @@ set -e
 
 # Configuration
 GITHUB_USERNAME=${GITHUB_USERNAME:-"yourusername"}
-REPO_NAME=${REPO_NAME:-"ltx-avatar-enhancer"}
-DESCRIPTION="Enhanced LTX 2.3 framework for high-fidelity audio-driven digital human generation"
+REPO_NAME=${REPO_NAME:-"video-gen-enhancer"}
+DESCRIPTION="Universal plugin-based framework for enhancing ANY video generation model with audio conditioning, fine-tuning, and deployment"
 PRIVATE=${PRIVATE:-"false"}
 
 echo "=========================================="

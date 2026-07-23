@@ -1,34 +1,49 @@
-# LTX Avatar Enhancer - Architecture Documentation
+# VideoGen Enhancer - Architecture Documentation
 
 ## Overview
 
-The LTX Avatar Enhancer is a comprehensive framework for enhancing LTX 2.3's audio-driven digital human generation capabilities. It implements a two-stage training pipeline inspired by LongCat-Video-Avatar 1.5's success.
+VideoGen Enhancer is a **universal, plugin-based framework** for enhancing ANY video generation model with audio-driven conditioning. While it includes built-in adapters for LTX 2.3, LongCat 1.5, and CogVideo 5B, the architecture is designed to be **model-agnostic** through abstract base classes and a decorator-based registration system.
 
 ## System Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    LTX Avatar Enhancer                           │
+│                    VideoGen Enhancer                             │
 ├─────────────────────────────────────────────────────────────────┤
-│  Stage 1: Whisper Sync Calibration                               │
+│  Plugin Layer (Extensible)                                       │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐       │
+│  │   LTX    │  │ LongCat  │  │ CogVideo │  │  YOUR    │       │
+│  │  Plugin  │  │  Plugin  │  │  Plugin  │  │  MODEL   │       │
+│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘       │
+│       │             │             │             │              │
+│       └─────────────┴─────────────┴─────────────┘              │
+│                         │                                       │
+│                         ▼                                       │
+│  ┌─────────────────────────────────────────────────────┐       │
+│  │         BaseModelAdapter (Abstract)                  │       │
+│  │  load_base_model() | inject_conditioning()          │       │
+│  │  forward() | freeze_base() | unfreeze_layers()      │       │
+│  └─────────────────────────────────────────────────────┘       │
+├─────────────────────────────────────────────────────────────────┤
+│  Stage 1: Sync Calibration (Audio-Visual Alignment)              │
 │  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐      │
-│  │   Whisper    │───▶│   Adapter    │───▶│     DiT      │      │
-│  │  Encoder     │    │   Network    │    │   Blocks     │      │
-│  │  (Frozen)    │    │ (Trainable)  │    │   (Frozen)   │      │
+│  │   Whisper    │───▶│   Adapter    │───▶│  Base DiT   │      │
+│  │  Encoder     │    │   Network    │    │  (Frozen)    │      │
+│  │  (Frozen)    │    │ (Trainable)  │    │  e.g. LTX    │      │
 │  └──────────────┘    └──────────────┘    └──────────────┘      │
 │         │                   │                   │               │
 │         ▼                   ▼                   ▼               │
 │  ┌─────────────────────────────────────────────────────┐       │
 │  │              FiLM Conditioning                       │       │
-│  │  Scale & Shift Injection into DiT Blocks            │       │
+│  │  Scale & Shift Injection into DiT/UNet Blocks       │       │
 │  └─────────────────────────────────────────────────────┘       │
 ├─────────────────────────────────────────────────────────────────┤
-│  Stage 2: GRPO Fine-tuning                                       │
+│  Stage 2: GRPO Fine-tuning (Quality Enhancement)                 │
 │  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐      │
-│  │   LTX +      │───▶│   Reward     │───▶│    GRPO      │      │
-│  │   Adapter    │    │   Model      │    │  Optimizer   │      │
-│  │  (Partially  │    │  (Frozen)    │    │              │      │
-│  │   Unfrozen)  │    │              │    │              │      │
+│  │  Base Model  │───▶│   Reward     │───▶│    GRPO      │      │
+│  │  + Adapter   │    │   Model      │    │  Optimizer   │      │
+│  │ (Partially   │    │  (Frozen)    │    │              │      │
+│  │  Unfrozen)   │    │              │    │              │      │
 │  └──────────────┘    └──────────────┘    └──────────────┘      │
 │         │                   │                   │               │
 │         ▼                   ▼                   ▼               │
@@ -39,8 +54,8 @@ The LTX Avatar Enhancer is a comprehensive framework for enhancing LTX 2.3's aud
 ├─────────────────────────────────────────────────────────────────┤
 │  Inference Pipeline                                              │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐       │
-│  │  Audio   │─▶│ Whisper  │─▶│ Adapter  │─▶│   LTX    │       │
-│  │  Input   │  │ Features │  │  + FiLM  │  │ Generate │       │
+│  │  Audio   │─▶│  Audio   │─▶│ Condition│─▶│  Base    │       │
+│  │  Input   │  │ Encoder  │  │ Inject   │  │  Model   │       │
 │  └──────────┘  └──────────┘  └──────────┘  └──────────┘       │
 │                                                   │            │
 │                                                   ▼            │
@@ -73,24 +88,25 @@ DiT_Block_Output = DiT_Block(x) * (1 + scale(audio)) + shift(audio)
 
 Where `scale` and `shift` are generated by lightweight MLPs conditioned on audio features.
 
-### 3. DiT Adapter
+### 3. DiT Adapter (Model-Agnostic)
 
-Wraps the base LTX DiT model and injects audio conditioning at specific layers.
+Wraps any base video model (DiT, UNet, Transformer) and injects audio conditioning at specific layers. The adapter is selected via the plugin registry based on `model_name` in YAML config.
 
 **Injection Strategy:**
 - Default: Every other layer in the second half of the network
 - Configurable: Custom layer selection via config
-- Two mechanisms: FiLM modulation + Cross-attention
+- Multiple mechanisms: FiLM modulation, Cross-attention, AdaIN
+- **Plugin-based**: New architectures implement `BaseModelAdapter` interface
 
 ### 4. Reward Model
 
-Multi-dimensional evaluation model trained on human preference data.
+Multi-dimensional evaluation model for generation quality assessment.
 
-**Dimensions:**
-- Motion Smoothness (30%): Natural body movement
+**Dimensions (configurable):**
+- Motion Smoothness (30%): Natural movement
 - Physical Plausibility (25%): Realistic physics
-- Hand Quality (20%): Realistic hand generation
-- Gaze Consistency (15%): Natural eye movement
+- Visual Quality (20%): Detail and clarity
+- Style Consistency (15%): Coherent visual style
 - Temporal Consistency (10%): Frame-to-frame coherence
 
 ### 5. GRPO Trainer
@@ -108,23 +124,23 @@ Group Relative Policy Optimization for fine-tuning the generation policy.
 
 ### Stage 1: Synchronization Calibration (20 epochs)
 
-**Objective:** Train adapter for precise lip-audio alignment
+**Objective:** Train adapter for precise audio-visual alignment (lip sync, motion rhythm, or style coherence)
 
 **Loss Components:**
 - Reconstruction Loss (MSE): 0.5 weight
-- Lip Sync Loss (Contrastive): 1.0 weight
+- Sync Loss (Contrastive): 1.0 weight
 - Perceptual Loss: 0.3 weight
 - Temporal Consistency: 0.2 weight
 
 **Configuration:**
 - Batch Size: 4
 - Learning Rate: 1e-4 with cosine warmup
-- Frozen: LTX base + Whisper encoder
+- Frozen: Base model + Whisper encoder
 - Trainable: Adapter network only
 
-### Stage 2: Motion Naturalness (10 epochs)
+### Stage 2: Quality Enhancement via GRPO (10 epochs)
 
-**Objective:** Fine-tune DiT for human-like motion
+**Objective:** Fine-tune base model for higher generation quality
 
 **Method:** GRPO with reward model
 
@@ -133,7 +149,7 @@ Group Relative Policy Optimization for fine-tuning the generation policy.
 - Learning Rate: 5e-5
 - Candidates per sample: 4
 - LoRA Rank: 64 (for efficient fine-tuning)
-- Unfrozen: Last 5 DiT blocks
+- Unfrozen: Last N blocks of base model
 
 ## Inference Optimizations
 
@@ -183,7 +199,7 @@ Group Relative Policy Optimization for fine-tuning the generation policy.
    - Input: Audio file path
    - Output: Audio features, sync score
    
-2. **Avatar Video Generator**
+2. **Video Generator**
    - Input: Audio features, checkpoint
    - Output: Generated video, preview frame
    
@@ -193,9 +209,10 @@ Group Relative Policy Optimization for fine-tuning the generation policy.
 
 ### Workflows
 
-- **Basic Generation:** Audio → Whisper → Generate → Output
+- **Basic Generation:** Audio → Encoder → Generate → Output
 - **High Quality:** Audio → Generate → Spatial Upscale → Temporal Upscale
 - **Long Video:** Audio → Generate (chunks) → Continuation → Output
+- **Multi-Model:** Select plugin → Configure → Train → Infer
 
 ## Performance Benchmarks
 
@@ -216,6 +233,16 @@ Group Relative Policy Optimization for fine-tuning the generation policy.
 
 ## Extension Points
 
+### Adding a New Model Plugin (5 Steps)
+
+1. Create file in `src/plugins/my_model.py`
+2. Inherit from `BaseModelAdapter`
+3. Implement 6 abstract methods
+4. Add `@ModelRegistry.register("my-model")` decorator
+5. Update YAML config: `model_name: "my-model"`
+
+See [PLUGIN_GUIDE.md](PLUGIN_GUIDE.md) for detailed instructions.
+
 ### Adding New Reward Dimensions
 
 1. Create new head in `RewardModel`
@@ -224,15 +251,15 @@ Group Relative Policy Optimization for fine-tuning the generation policy.
 
 ### Custom Audio Encoders
 
-1. Implement encoder interface
-2. Update `WhisperAudioEncoder` wrapper
+1. Inherit from `BaseAudioEncoder`
+2. Register with `@AudioEncoderRegistry.register("name")`
 3. Adjust adapter dimensions if needed
 
-### Alternative DiT Architectures
+### Alternative Model Architectures
 
-1. Implement `DiTAdapter` interface
-2. Configure injection points
-3. Update training scripts
+1. Implement `BaseModelAdapter` interface (works for DiT, UNet, Transformer)
+2. Configure injection points in YAML
+3. Use `train_generic.py` — no script changes needed
 
 ## References
 

@@ -1,6 +1,6 @@
 # Plugin Development Guide
 
-This guide shows you how to add support for ANY video generation model to the framework.
+This guide shows you how to add support for **ANY video generation model** to the VideoGen Enhancer framework. Whether you're working with DiT, UNet, or Transformer-based architectures, the plugin system makes integration straightforward.
 
 ## Quick Start: Add a New Model in 5 Steps
 
