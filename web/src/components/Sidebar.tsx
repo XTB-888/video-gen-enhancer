@@ -5,6 +5,7 @@ import {
   Sparkles,
   Box,
   FolderOpen,
+  BarChart3,
   Settings,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -21,6 +22,7 @@ const navItems: NavItem[] = [
   { label: '推理生成', path: '/inference', icon: Sparkles },
   { label: '模型与插件', path: '/models', icon: Box },
   { label: '检查点管理', path: '/checkpoints', icon: FolderOpen },
+  { label: '效果验证', path: '/evaluation', icon: BarChart3 },
   { label: '系统设置', path: '/settings', icon: Settings },
 ];
 

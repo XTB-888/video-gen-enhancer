@@ -1,67 +1,72 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Play,
-  Pause,
   Square,
-  Plus,
-  Trash2,
+  Terminal,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  Clock,
   Cpu,
-  MemoryStick,
-  Gauge,
-  TrendingDown,
+  RefreshCw,
 } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { cn } from '../lib/utils';
 
-// ---------- Training Config Types ----------
+// ---------- Types ----------
 
-interface TrainingStage {
+interface ModelItem {
   id: string;
-  type: 'sync' | 'grpo' | 'distill' | 'sft' | 'dpo';
-  epochs: number;
-  learningRate: number;
+  name: string;
 }
 
-const stageLabels: Record<TrainingStage['type'], string> = {
-  sync: '同步预训练',
-  grpo: 'GRPO 强化学习',
-  distill: '蒸馏',
-  sft: '监督微调',
-  dpo: 'DPO 偏好优化',
-};
+interface TrainingTask {
+  id: string;
+  model: string;
+  model_id: string;
+  status: 'pending' | 'downloading' | 'running' | 'paused' | 'completed' | 'failed';
+  progress: number;
+  created_at: string;
+  epochs: number;
+  learning_rate: number;
+  batch_size: number;
+  stages: string[];
+}
 
-const stageDescriptions: Record<TrainingStage['type'], string> = {
-  sync: '音频-视频对齐同步训练',
-  grpo: '基于奖励模型的强化学习优化',
-  distill: '大模型到小模型的知识蒸馏',
-  sft: '高质量数据上的监督微调',
-  dpo: '直接偏好优化对齐',
-};
+interface TrainingFormData {
+  model_id: string;
+  data_path: string;
+  epochs: number;
+  learning_rate: number;
+  batch_size: number;
+  stages: string[];
+}
 
-// ---------- Mock Loss Data ----------
-
-const lossData = [
-  { step: 0, loss: 2.85, val_loss: 2.91 },
-  { step: 100, loss: 2.31, val_loss: 2.38 },
-  { step: 200, loss: 1.89, val_loss: 1.95 },
-  { step: 300, loss: 1.52, val_loss: 1.61 },
-  { step: 400, loss: 1.21, val_loss: 1.34 },
-  { step: 500, loss: 0.98, val_loss: 1.12 },
-  { step: 600, loss: 0.82, val_loss: 0.95 },
-  { step: 700, loss: 0.71, val_loss: 0.84 },
-  { step: 800, loss: 0.63, val_loss: 0.76 },
-  { step: 900, loss: 0.57, val_loss: 0.71 },
+const STAGE_OPTIONS = [
+  { value: 'sync', label: '同步预训练' },
+  { value: 'grpo', label: 'GRPO 强化学习' },
+  { value: 'distill', label: '蒸馏' },
+  { value: 'sft', label: '监督微调' },
+  { value: 'dpo', label: 'DPO 偏好优化' },
 ];
 
-// ---------- Pipeline Data ----------
+const statusConfig: Record<string, { label: string; color: string; bg: string; border: string; dot: string }> = {
+  pending: { label: '等待中', color: 'text-[#9ca3af]', bg: 'bg-[rgba(156,163,175,0.1)]', border: 'border-[rgba(156,163,175,0.2)]', dot: 'bg-[#9ca3af]' },
+  downloading: { label: '下载中', color: 'text-[#eab308]', bg: 'bg-[rgba(234,179,8,0.1)]', border: 'border-[rgba(234,179,8,0.2)]', dot: 'bg-[#eab308] animate-pulse' },
+  running: { label: '运行中', color: 'text-[#10b981]', bg: 'bg-[rgba(16,185,129,0.1)]', border: 'border-[rgba(16,185,129,0.2)]', dot: 'bg-[#10b981] animate-pulse' },
+  paused: { label: '已暂停', color: 'text-[#3b82f6]', bg: 'bg-[rgba(59,130,246,0.1)]', border: 'border-[rgba(59,130,246,0.2)]', dot: 'bg-[#3b82f6]' },
+  completed: { label: '已完成', color: 'text-[#22c55e]', bg: 'bg-[rgba(34,197,94,0.1)]', border: 'border-[rgba(34,197,94,0.2)]', dot: 'bg-[#22c55e]' },
+  failed: { label: '失败', color: 'text-[#ef4444]', bg: 'bg-[rgba(239,68,68,0.1)]', border: 'border-[rgba(239,68,68,0.2)]', dot: 'bg-[#ef4444]' },
+};
 
-const pipelineStages = [
-  { name: 'sync', label: '同步预训练', progress: 100 },
-  { name: 'grpo', label: 'GRPO 强化', progress: 67 },
-  { name: 'distill', label: '蒸馏', progress: 0 },
-];
-
-// ---------- Tab Button ----------
+function StatusBadge({ status }: { status: string }) {
+  const cfg = statusConfig[status] || statusConfig.pending;
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${cfg.bg} ${cfg.color} ${cfg.border}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
+      {cfg.label}
+    </span>
+  );
+}
 
 function TabButton({
   active,
@@ -87,92 +92,164 @@ function TabButton({
   );
 }
 
-// ---------- Stage Card ----------
-
-function StageCard({
-  stage,
-  onRemove,
-}: {
-  stage: TrainingStage;
-  onRemove: () => void;
-}) {
-  return (
-    <div className="rounded-lg border border-dark-border bg-dark-bg-secondary p-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="h-2 w-2 rounded-full bg-accent" />
-          <span className="text-sm font-medium text-foreground">
-            {stageLabels[stage.type]}
-          </span>
-        </div>
-        <button
-          onClick={onRemove}
-          className="rounded p-1 text-muted transition-colors hover:bg-error/10 hover:text-error"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <p className="mt-1.5 text-xs text-muted">{stageDescriptions[stage.type]}</p>
-      <div className="mt-3 grid grid-cols-2 gap-3">
-        <div>
-          <label className="text-xs text-muted">Epochs</label>
-          <input
-            type="number"
-            value={stage.epochs}
-            readOnly
-            className="mt-1 w-full rounded border border-dark-border bg-dark-card px-3 py-1.5 text-sm text-foreground"
-          />
-        </div>
-        <div>
-          <label className="text-xs text-muted">学习率</label>
-          <input
-            type="text"
-            value={stage.learningRate.toExponential(1)}
-            readOnly
-            className="mt-1 w-full rounded border border-dark-border bg-dark-card px-3 py-1.5 text-sm font-mono text-foreground"
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ---------- Training Page ----------
+// ---------- Main Page ----------
 
 export default function Training() {
   const [activeTab, setActiveTab] = useState<'config' | 'monitor'>('config');
-  const [baseModel, setBaseModel] = useState('ltx-2.3');
-  const [audioEncoder, setAudioEncoder] = useState('whisper-large-v3');
-  const [conditionModule, setConditionModule] = useState('film');
-  const [trainDataPath, setTrainDataPath] = useState('/data/training');
-  const [valDataPath, setValDataPath] = useState('/data/validation');
-  const [resolution, setResolution] = useState(768);
-  const [frameRate, setFrameRate] = useState(24);
-  const [gpuCount, setGpuCount] = useState(4);
-  const [mixedPrecision, setMixedPrecision] = useState('bf16');
-  const [gradientCheckpointing, setGradientCheckpointing] = useState(true);
-  const [rewardModel, setRewardModel] = useState('reward-v1');
 
-  const [stages, setStages] = useState<TrainingStage[]>([
-    { id: '1', type: 'sync', epochs: 10, learningRate: 1e-4 },
-    { id: '2', type: 'grpo', epochs: 5, learningRate: 5e-6 },
-    { id: '3', type: 'distill', epochs: 8, learningRate: 1e-5 },
-  ]);
+  // Form state
+  const [models, setModels] = useState<ModelItem[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [form, setForm] = useState<TrainingFormData>({
+    model_id: '',
+    data_path: '/data/training',
+    epochs: 10,
+    learning_rate: 0.0001,
+    batch_size: 4,
+    stages: ['sync'],
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
 
-  const hasRewardBased = stages.some(
-    (s) => s.type === 'grpo' || s.type === 'dpo'
-  );
+  // Monitor state
+  const [tasks, setTasks] = useState<TrainingTask[]>([]);
+  const [tasksLoading, setTasksLoading] = useState(false);
+  const [tasksError, setTasksError] = useState('');
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [logs, setLogs] = useState<string>('');
+  const logsRef = useRef<HTMLTextAreaElement>(null);
 
-  const addStage = () => {
-    const id = Date.now().toString();
-    setStages([
-      ...stages,
-      { id, type: 'sft', epochs: 3, learningRate: 2e-5 },
-    ]);
+  // Fetch models for dropdown
+  const fetchModels = useCallback(async () => {
+    setModelsLoading(true);
+    try {
+      const res = await fetch('/api/models');
+      if (!res.ok) throw new Error('获取模型列表失败');
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : data.models || [];
+      setModels(list);
+      if (list.length > 0 && !form.model_id) {
+        setForm((f) => ({ ...f, model_id: list[0].id }));
+      }
+    } catch (e: any) {
+      setFormError(e.message);
+    } finally {
+      setModelsLoading(false);
+    }
+  }, [form.model_id]);
+
+  // Fetch training tasks
+  const fetchTasks = useCallback(async () => {
+    setTasksLoading(true);
+    try {
+      const res = await fetch('/api/trainings');
+      if (!res.ok) throw new Error('获取训练任务失败');
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : data.trainings || [];
+      setTasks(list);
+      setTasksError('');
+      // Auto-select first running task if none selected
+      if (!selectedTaskId && list.length > 0) {
+        const running = list.find((t: TrainingTask) => t.status === 'running');
+        setSelectedTaskId(running ? running.id : list[0].id);
+      }
+    } catch (e: any) {
+      setTasksError(e.message);
+    } finally {
+      setTasksLoading(false);
+    }
+  }, [selectedTaskId]);
+
+  // Fetch logs for selected task
+  const fetchLogs = useCallback(async () => {
+    if (!selectedTaskId) return;
+    try {
+      const res = await fetch(`/api/trainings/${selectedTaskId}/logs`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const text = typeof data === 'string' ? data : data.logs || '';
+      setLogs(text);
+      // Auto-scroll
+      if (logsRef.current) {
+        logsRef.current.scrollTop = logsRef.current.scrollHeight;
+      }
+    } catch {
+      // silently ignore log fetch errors
+    }
+  }, [selectedTaskId]);
+
+  // Initial loads and polling
+  useEffect(() => {
+    fetchModels();
+  }, [fetchModels]);
+
+  useEffect(() => {
+    if (activeTab === 'monitor') {
+      fetchTasks();
+      const interval = setInterval(fetchTasks, 3000);
+      return () => clearInterval(interval);
+    }
+  }, [activeTab, fetchTasks]);
+
+  useEffect(() => {
+    if (activeTab === 'monitor' && selectedTaskId) {
+      fetchLogs();
+      const interval = setInterval(fetchLogs, 2000);
+      return () => clearInterval(interval);
+    }
+  }, [activeTab, selectedTaskId, fetchLogs]);
+
+  const handleStageToggle = (stage: string) => {
+    setForm((prev) => {
+      const stages = prev.stages.includes(stage)
+        ? prev.stages.filter((s) => s !== stage)
+        : [...prev.stages, stage];
+      return { ...prev, stages };
+    });
   };
 
-  const removeStage = (id: string) => {
-    setStages(stages.filter((s) => s.id !== id));
+  const handleSubmit = async () => {
+    if (!form.model_id) {
+      setFormError('请选择模型');
+      return;
+    }
+    if (!form.data_path.trim()) {
+      setFormError('请输入数据路径');
+      return;
+    }
+    if (form.stages.length === 0) {
+      setFormError('请至少选择一个训练阶段');
+      return;
+    }
+    setFormError('');
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/trainings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `创建失败: ${res.status}`);
+      }
+      setActiveTab('monitor');
+      fetchTasks();
+    } catch (e: any) {
+      setFormError(e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleStop = async (id: string) => {
+    try {
+      const res = await fetch(`/api/trainings/${id}/stop`, { method: 'POST' });
+      if (!res.ok) throw new Error('停止失败');
+      fetchTasks();
+    } catch (e: any) {
+      alert(e.message);
+    }
   };
 
   return (
@@ -184,16 +261,10 @@ export default function Training() {
           <p className="mt-1 text-sm text-muted">配置和监控模型训练任务</p>
         </div>
         <div className="flex gap-2">
-          <TabButton
-            active={activeTab === 'config'}
-            onClick={() => setActiveTab('config')}
-          >
+          <TabButton active={activeTab === 'config'} onClick={() => setActiveTab('config')}>
             训练配置
           </TabButton>
-          <TabButton
-            active={activeTab === 'monitor'}
-            onClick={() => setActiveTab('monitor')}
-          >
+          <TabButton active={activeTab === 'monitor'} onClick={() => setActiveTab('monitor')}>
             训练监控
           </TabButton>
         </div>
@@ -202,375 +273,270 @@ export default function Training() {
       {/* Tab 1: Config */}
       {activeTab === 'config' && (
         <div className="space-y-6">
-          {/* Model Config */}
           <section className="rounded-xl border border-dark-border bg-dark-card p-5">
-            <h2 className="mb-4 text-base font-semibold text-foreground">模型配置</h2>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <h2 className="mb-4 text-base font-semibold text-foreground">训练参数</h2>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-sm text-muted">基础模型</label>
+                <label className="mb-1.5 block text-sm text-muted">模型</label>
                 <select
-                  value={baseModel}
-                  onChange={(e) => setBaseModel(e.target.value)}
+                  value={form.model_id}
+                  onChange={(e) => setForm({ ...form, model_id: e.target.value })}
                   className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
+                  disabled={modelsLoading}
                 >
-                  <option value="ltx-2.3">LTX 2.3 (22B)</option>
-                  <option value="longcat-1.5">LongCat 1.5 (13.6B)</option>
-                  <option value="cogvideo-5b">CogVideo 5B</option>
+                  <option value="">{modelsLoading ? '加载中...' : '请选择模型'}</option>
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
-                <label className="mb-1.5 block text-sm text-muted">音频编码器</label>
-                <select
-                  value={audioEncoder}
-                  onChange={(e) => setAudioEncoder(e.target.value)}
-                  className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
-                >
-                  <option value="whisper-large-v3">Whisper-Large-v3</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1.5 block text-sm text-muted">条件注入模块</label>
-                <select
-                  value={conditionModule}
-                  onChange={(e) => setConditionModule(e.target.value)}
-                  className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
-                >
-                  <option value="film">FiLM</option>
-                  <option value="cross-attention">Cross-Attention</option>
-                  <option value="adain">AdaIN</option>
-                </select>
-              </div>
-            </div>
-          </section>
-
-          {/* Data Config */}
-          <section className="rounded-xl border border-dark-border bg-dark-card p-5">
-            <h2 className="mb-4 text-base font-semibold text-foreground">数据配置</h2>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-              <div className="md:col-span-2">
-                <label className="mb-1.5 block text-sm text-muted">训练集路径</label>
+                <label className="mb-1.5 block text-sm text-muted">数据路径</label>
                 <input
                   type="text"
-                  value={trainDataPath}
-                  onChange={(e) => setTrainDataPath(e.target.value)}
+                  value={form.data_path}
+                  onChange={(e) => setForm({ ...form, data_path: e.target.value })}
                   className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm font-mono text-foreground outline-none focus:border-accent"
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm text-muted">验证集路径</label>
+                <label className="mb-1.5 block text-sm text-muted">Epochs</label>
                 <input
-                  type="text"
-                  value={valDataPath}
-                  onChange={(e) => setValDataPath(e.target.value)}
+                  type="number"
+                  min={1}
+                  value={form.epochs}
+                  onChange={(e) => setForm({ ...form, epochs: Number(e.target.value) })}
+                  className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm text-muted">学习率</label>
+                <input
+                  type="number"
+                  step="0.0001"
+                  value={form.learning_rate}
+                  onChange={(e) => setForm({ ...form, learning_rate: Number(e.target.value) })}
                   className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm font-mono text-foreground outline-none focus:border-accent"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1.5 block text-sm text-muted">分辨率</label>
-                  <select
-                    value={resolution}
-                    onChange={(e) => setResolution(Number(e.target.value))}
-                    className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
-                  >
-                    <option value={512}>512</option>
-                    <option value={768}>768</option>
-                    <option value={1024}>1024</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm text-muted">帧率</label>
-                  <select
-                    value={frameRate}
-                    onChange={(e) => setFrameRate(Number(e.target.value))}
-                    className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
-                  >
-                    <option value={24}>24 fps</option>
-                    <option value={30}>30 fps</option>
-                    <option value={60}>60 fps</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Training Stages */}
-          <section className="rounded-xl border border-dark-border bg-dark-card p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-foreground">训练阶段</h2>
-              <button
-                onClick={addStage}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-dark-border px-3 py-1.5 text-sm text-muted transition-colors hover:border-accent hover:text-accent"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                添加阶段
-              </button>
-            </div>
-            <div className="space-y-3">
-              {stages.map((stage) => (
-                <StageCard
-                  key={stage.id}
-                  stage={stage}
-                  onRemove={() => removeStage(stage.id)}
+              <div>
+                <label className="mb-1.5 block text-sm text-muted">批次大小</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.batch_size}
+                  onChange={(e) => setForm({ ...form, batch_size: Number(e.target.value) })}
+                  className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
                 />
-              ))}
+              </div>
             </div>
-          </section>
 
-          {/* Reward Model (conditional) */}
-          {hasRewardBased && (
-            <section className="rounded-xl border border-dark-border bg-dark-card p-5">
-              <h2 className="mb-4 text-base font-semibold text-foreground">奖励模型</h2>
-              <div className="max-w-xs">
-                <label className="mb-1.5 block text-sm text-muted">选择奖励模型</label>
-                <select
-                  value={rewardModel}
-                  onChange={(e) => setRewardModel(e.target.value)}
-                  className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
-                >
-                  <option value="reward-v1">Reward Model v1</option>
-                  <option value="reward-v2">Reward Model v2</option>
-                </select>
-              </div>
-            </section>
-          )}
-
-          {/* Hardware */}
-          <section className="rounded-xl border border-dark-border bg-dark-card p-5">
-            <h2 className="mb-4 text-base font-semibold text-foreground">硬件配置</h2>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div>
-                <label className="mb-1.5 block text-sm text-muted">GPU 数量</label>
-                <select
-                  value={gpuCount}
-                  onChange={(e) => setGpuCount(Number(e.target.value))}
-                  className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
-                >
-                  <option value={1}>1</option>
-                  <option value={2}>2</option>
-                  <option value={4}>4</option>
-                  <option value={8}>8</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1.5 block text-sm text-muted">混合精度</label>
-                <select
-                  value={mixedPrecision}
-                  onChange={(e) => setMixedPrecision(e.target.value)}
-                  className="w-full rounded-lg border border-dark-border bg-dark-bg-secondary px-3 py-2.5 text-sm text-foreground outline-none focus:border-accent"
-                >
-                  <option value="fp16">FP16</option>
-                  <option value="bf16">BF16</option>
-                  <option value="fp32">FP32</option>
-                </select>
-              </div>
-              <div className="flex items-end">
-                <label className="flex cursor-pointer items-center gap-3">
-                  <div
+            <div className="mt-5">
+              <label className="mb-2 block text-sm text-muted">训练阶段</label>
+              <div className="flex flex-wrap gap-3">
+                {STAGE_OPTIONS.map((opt) => (
+                  <label
+                    key={opt.value}
                     className={cn(
-                      'relative h-5 w-9 rounded-full transition-colors',
-                      gradientCheckpointing ? 'bg-accent' : 'bg-dark-border'
+                      'flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2.5 text-sm transition-colors',
+                      form.stages.includes(opt.value)
+                        ? 'border-accent bg-accent/10 text-accent'
+                        : 'border-dark-border bg-dark-bg-secondary text-muted hover:border-muted hover:text-foreground'
                     )}
-                    onClick={() => setGradientCheckpointing(!gradientCheckpointing)}
                   >
+                    <input
+                      type="checkbox"
+                      className="hidden"
+                      checked={form.stages.includes(opt.value)}
+                      onChange={() => handleStageToggle(opt.value)}
+                    />
                     <div
                       className={cn(
-                        'absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform',
-                        gradientCheckpointing ? 'left-[18px]' : 'left-0.5'
+                        'flex h-4 w-4 items-center justify-center rounded border transition-colors',
+                        form.stages.includes(opt.value)
+                          ? 'border-accent bg-accent'
+                          : 'border-muted bg-transparent'
                       )}
-                    />
-                  </div>
-                  <span className="text-sm text-foreground">梯度检查点</span>
-                </label>
+                    >
+                      {form.stages.includes(opt.value) && (
+                        <CheckCircle2 size={12} className="text-white" />
+                      )}
+                    </div>
+                    {opt.label}
+                  </label>
+                ))}
               </div>
             </div>
-          </section>
 
-          {/* Submit */}
-          <div className="flex justify-end">
-            <button className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent/90">
-              <Play className="h-4 w-4" />
-              创建训练任务
-            </button>
-          </div>
+            {formError && (
+              <div className="mt-4 flex items-center gap-2 rounded-lg border border-error/20 bg-error/10 px-3 py-2 text-sm text-error">
+                <AlertCircle size={16} />
+                {formError}
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end">
+              <button
+                onClick={handleSubmit}
+                disabled={submitting}
+                className="inline-flex items-center gap-2 rounded-lg bg-accent px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#059669] disabled:opacity-50"
+              >
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                创建训练任务
+              </button>
+            </div>
+          </section>
         </div>
       )}
 
       {/* Tab 2: Monitor */}
       {activeTab === 'monitor' && (
         <div className="space-y-6">
-          {/* Pipeline Progress */}
-          <section className="rounded-xl border border-dark-border bg-dark-card p-5">
-            <h2 className="mb-4 text-base font-semibold text-foreground">
-              Pipeline 进度
-            </h2>
-            <div className="flex items-center gap-2">
-              {pipelineStages.map((stage, idx) => (
-                <div key={stage.name} className="flex items-center gap-2">
-                  <div className="flex flex-col items-center gap-1.5">
-                    <div
-                      className={cn(
-                        'flex h-16 w-28 items-center justify-center rounded-lg border text-sm font-medium',
-                        stage.progress === 100
-                          ? 'border-success/30 bg-success/10 text-success'
-                          : stage.progress > 0
-                            ? 'border-accent/30 bg-accent/10 text-accent'
-                            : 'border-dark-border bg-dark-bg-secondary text-muted'
-                      )}
-                    >
-                      <div className="text-center">
-                        <div className="text-xs">{stage.label}</div>
-                        <div className="text-lg font-bold">{stage.progress}%</div>
-                      </div>
-                    </div>
-                  </div>
-                  {idx < pipelineStages.length - 1 && (
-                    <div className="flex items-center text-muted">
-                      <svg
-                        className="h-5 w-5"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
+          {tasksError && (
+            <div className="flex items-center gap-2 rounded-lg border border-error/20 bg-error/10 px-4 py-3 text-sm text-error">
+              <AlertCircle size={16} />
+              {tasksError}
+              <button onClick={fetchTasks} className="ml-auto text-xs underline hover:no-underline">
+                重试
+              </button>
+            </div>
+          )}
+
+          {/* Tasks Table */}
+          <section className="rounded-xl border border-dark-border bg-dark-card">
+            <div className="flex items-center justify-between border-b border-dark-border px-5 py-4">
+              <h2 className="text-base font-semibold text-foreground">任务列表</h2>
+              <button
+                onClick={fetchTasks}
+                className="rounded p-1.5 text-muted transition-colors hover:bg-dark-bg-secondary hover:text-foreground"
+                title="刷新"
+              >
+                <RefreshCw size={16} />
+              </button>
+            </div>
+            {tasksLoading && tasks.length === 0 ? (
+              <div className="flex items-center justify-center py-12 text-muted">
+                <Loader2 size={24} className="mr-2 animate-spin" />
+                加载任务列表...
+              </div>
+            ) : tasks.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-muted">
+                <Cpu size={32} className="mb-2" />
+                <p className="text-sm">暂无训练任务</p>
+                <button
+                  onClick={() => setActiveTab('config')}
+                  className="mt-3 text-sm text-accent hover:underline"
+                >
+                  创建新任务
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-dark-bg-secondary text-xs uppercase tracking-wider text-muted">
+                    <tr>
+                      <th className="px-5 py-3 font-medium">ID</th>
+                      <th className="px-5 py-3 font-medium">模型</th>
+                      <th className="px-5 py-3 font-medium">状态</th>
+                      <th className="px-5 py-3 font-medium">进度</th>
+                      <th className="px-5 py-3 font-medium">阶段</th>
+                      <th className="px-5 py-3 font-medium">创建时间</th>
+                      <th className="px-5 py-3 font-medium">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-dark-border">
+                    {tasks.map((task) => (
+                      <tr
+                        key={task.id}
+                        onClick={() => setSelectedTaskId(task.id)}
+                        className={cn(
+                          'cursor-pointer transition-colors',
+                          selectedTaskId === task.id ? 'bg-accent/5' : 'hover:bg-dark-bg-secondary'
+                        )}
                       >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M9 5l7 7-7 7"
-                        />
-                      </svg>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+                        <td className="px-5 py-3.5 font-mono text-xs text-accent">
+                          {task.id.slice(0, 8)}
+                        </td>
+                        <td className="px-5 py-3.5 text-foreground">{task.model}</td>
+                        <td className="px-5 py-3.5">
+                          <StatusBadge status={task.status} />
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 w-20 overflow-hidden rounded-full bg-dark-border">
+                              <div
+                                className={cn(
+                                  'h-full rounded-full transition-all',
+                                  task.status === 'failed'
+                                    ? 'bg-error'
+                                    : task.status === 'completed'
+                                      ? 'bg-success'
+                                      : 'bg-accent'
+                                )}
+                                style={{ width: `${Math.min(100, Math.max(0, task.progress || 0))}%` }}
+                              />
+                            </div>
+                            <span className="text-xs text-muted">{task.progress || 0}%</span>
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className="text-xs text-muted">
+                            {task.stages?.join(', ') || '-'}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className="flex items-center gap-1 text-xs text-muted">
+                            <Clock size={12} />
+                            {task.created_at ? new Date(task.created_at).toLocaleString('zh-CN') : '-'}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          {task.status === 'running' || task.status === 'downloading' || task.status === 'pending' ? (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleStop(task.id);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-error/20 bg-error/10 px-2.5 py-1 text-xs font-medium text-error transition-colors hover:bg-error/20"
+                            >
+                              <Square size={12} />
+                              停止
+                            </button>
+                          ) : (
+                            <span className="text-xs text-muted">-</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
 
-          {/* Control Buttons */}
-          <section className="flex gap-3">
-            <button className="inline-flex items-center gap-2 rounded-lg bg-warning/10 px-4 py-2 text-sm font-medium text-warning transition-colors hover:bg-warning/20">
-              <Pause className="h-4 w-4" />
-              暂停
-            </button>
-            <button className="inline-flex items-center gap-2 rounded-lg bg-accent/10 px-4 py-2 text-sm font-medium text-accent transition-colors hover:bg-accent/20">
-              <Play className="h-4 w-4" />
-              恢复
-            </button>
-            <button className="inline-flex items-center gap-2 rounded-lg bg-error/10 px-4 py-2 text-sm font-medium text-error transition-colors hover:bg-error/20">
-              <Square className="h-4 w-4" />
-              停止
-            </button>
-          </section>
-
-          {/* Loss Chart */}
-          <section className="rounded-xl border border-dark-border bg-dark-card p-5">
-            <h2 className="mb-4 text-base font-semibold text-foreground">
-              Loss 曲线
-            </h2>
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={lossData}>
-                  <defs>
-                    <linearGradient id="lossGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#10b981" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="valGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis
-                    dataKey="step"
-                    stroke="#262626"
-                    tick={{ fill: '#9ca3af', fontSize: 12 }}
-                  />
-                  <YAxis
-                    stroke="#262626"
-                    tick={{ fill: '#9ca3af', fontSize: 12 }}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#141414',
-                      border: '1px solid #262626',
-                      borderRadius: '8px',
-                      color: '#f9fafb',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="loss"
-                    stroke="#10b981"
-                    fill="url(#lossGrad)"
-                    strokeWidth={2}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="val_loss"
-                    stroke="#3b82f6"
-                    fill="url(#valGrad)"
-                    strokeWidth={2}
-                    strokeDasharray="4 4"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="mt-3 flex items-center gap-6 text-xs text-muted">
-              <div className="flex items-center gap-2">
-                <div className="h-0.5 w-4 bg-accent" />
-                <span>训练 Loss</span>
+          {/* Logs Terminal */}
+          {selectedTaskId && (
+            <section className="rounded-xl border border-dark-border bg-dark-card">
+              <div className="flex items-center gap-2 border-b border-dark-border px-5 py-3">
+                <Terminal size={16} className="text-accent" />
+                <h2 className="text-sm font-semibold text-foreground">训练日志</h2>
+                <span className="ml-2 rounded bg-dark-bg-secondary px-2 py-0.5 text-xs font-mono text-muted">
+                  {selectedTaskId.slice(0, 8)}
+                </span>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="h-0.5 w-4 bg-info" />
-                <span>验证 Loss</span>
-              </div>
-            </div>
-          </section>
-
-          {/* Live Metric Cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-dark-border bg-dark-card p-4">
-              <div className="flex items-center gap-2 text-sm text-muted">
-                <TrendingDown className="h-4 w-4 text-error" />
-                Loss
-              </div>
-              <p className="mt-2 text-2xl font-bold text-foreground">0.571</p>
-              <p className="mt-1 text-xs text-success">-12.3% vs 100 steps ago</p>
-            </div>
-            <div className="rounded-xl border border-dark-border bg-dark-card p-4">
-              <div className="flex items-center gap-2 text-sm text-muted">
-                <Gauge className="h-4 w-4 text-info" />
-                Learning Rate
-              </div>
-              <p className="mt-2 text-2xl font-bold font-mono text-foreground">
-                5.0e-6
-              </p>
-              <p className="mt-1 text-xs text-muted">Cosine annealing</p>
-            </div>
-            <div className="rounded-xl border border-dark-border bg-dark-card p-4">
-              <div className="flex items-center gap-2 text-sm text-muted">
-                <MemoryStick className="h-4 w-4 text-warning" />
-                GPU Memory
-              </div>
-              <p className="mt-2 text-2xl font-bold text-foreground">38.4 GB</p>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-dark-border">
-                <div
-                  className="h-full rounded-full bg-warning"
-                  style={{ width: '80%' }}
+              <div className="p-4">
+                <textarea
+                  ref={logsRef}
+                  readOnly
+                  value={logs || '等待日志输出...'}
+                  className="h-64 w-full resize-none rounded-lg border border-dark-border bg-[#0a0a0a] p-3 font-mono text-xs leading-5 text-[#9ca3af] outline-none"
+                  spellCheck={false}
                 />
               </div>
-            </div>
-            <div className="rounded-xl border border-dark-border bg-dark-card p-4">
-              <div className="flex items-center gap-2 text-sm text-muted">
-                <Cpu className="h-4 w-4 text-accent" />
-                Throughput
-              </div>
-              <p className="mt-2 text-2xl font-bold text-foreground">
-                2.4 <span className="text-sm font-normal text-muted">samples/s</span>
-              </p>
-              <p className="mt-1 text-xs text-accent">+5.2% vs last hour</p>
-            </div>
-          </div>
+            </section>
+          )}
         </div>
       )}
     </div>

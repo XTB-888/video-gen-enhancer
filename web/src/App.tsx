@@ -5,6 +5,7 @@ import Training from './pages/Training';
 import Inference from './pages/Inference';
 import Models from './pages/Models';
 import Checkpoints from './pages/Checkpoints';
+import Evaluation from './pages/Evaluation';
 import Settings from './pages/Settings';
 
 export default function App() {
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="inference" element={<Inference />} />
         <Route path="models" element={<Models />} />
         <Route path="checkpoints" element={<Checkpoints />} />
+        <Route path="evaluation" element={<Evaluation />} />
         <Route path="settings" element={<Settings />} />
       </Route>
     </Routes>
